@@ -18,5 +18,17 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+urls = [
+    "https://lilianweng.github.io/posts/2023-06-23-agent/",
+    "https://lilianweng.github.io/posts/2023-03-15-prompt-engineering/",
+]
+
+try:
+    doc = [WebBaseLoader(urls).load for url in urls]
+    doc_list = [item for sublist in doc for item in doc]
+    print(f"Length of pages : {len(doc_list)}")
+except Exception as e:
+    raise ValueError("Error while loading document {e}")
+
 
 
