@@ -1,3 +1,5 @@
+from langgraph.graph import state
+from pydantic.v1 import ListError
 import os
 import requests
 from langchain_groq import ChatGroq
@@ -86,6 +88,49 @@ def retriever_tool(query):
         result.append(f"Document : {d.page_content}")
     
     return "\n\n".join(result)
+
+llm =  ChatGroq(
+    model = "openai/gpt-oss-120b"
+)
+
+tools = [retriever_tool]
+
+llm_with_tools = llm.bind_tools( tools)
+
+class AgentState(TypedDict):
+
+    question : str
+    generation : str
+    document : List[str]
+    filler_documents : str
+    unfiller_documents : str
+
+graph = StateGraph(AgentState)
+
+
+def retriever(state : AgentState) -> AgentState:
+
+    question = state['question']
+    response =  llm_with_tools.invoke(question)
+
+    return {"douments" :  [response]}
+
+
+class grader_schema(BaseModel):
+    binary_score : str = Field(..., description="yes or no , wheather given document is revelant to question or not")
+
+
+grader_llm = llm.with_structured_output(grader_schema)
+
+def grader_node(State : AgentState) -> AgentState:
+
+    question = state['question']
+    document = state['documents']
+
+    prompt = ChatPromptTemplate.from_messages(
+        
+    )
+
 
 
 
