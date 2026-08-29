@@ -28,7 +28,46 @@ try:
     doc_list = [item for sublist in doc for item in doc]
     print(f"Length of pages : {len(doc_list)}")
 except Exception as e:
-    raise ValueError("Error while loading document {e}")
+    raise ValueError(f"Error while loading document {e}")
 
+splitter = RecursiveCharacterTextSplitter(
+    chunk_size = 1000,
+    chunk_overlap = 100
+) 
+
+try:
+    chunks = splitter.split_documents(doc_list)
+    print(f"length og chunks: {len(chunks)}")
+except Exception as e:
+    raise ValueError(f"Error while splitting documents")
+
+
+persist_directory = r"C:\Users\JANARTHAN\Downloads\SelfRag\SelfRag"
+collection_name = "SelfRag"
+
+embeddings = HuggingFaceEmbeddings(
+    model_name = "BAAI/bge-m3"
+)
+
+try:
+    vectorstore = Chroma.from_documents(
+        documents=chunks,
+        embedding=embeddings,
+        persist_directory=persist_directory,
+        collection_name=collection_name
+    )
+    print("Vectorstore created succesfully")
+except Exception as e:
+    raise ValueError(f"Error while creating vectorstore")
+
+
+retriever = vectorstore.as_retriever(
+    search_type = "mmr",
+    search_kwargs = {
+        "k" : 5,
+        "fetch_k": 15,
+        "lambda_mult": 0.5
+    }
+)
 
 
