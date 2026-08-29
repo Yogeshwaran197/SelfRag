@@ -1,8 +1,3 @@
-from transformers.models.audio_spectrogram_transformer import feature_extraction_audio_spectrogram_transformer
-from transformers.models.audio_spectrogram_transformer import feature_extraction_audio_spectrogram_transformer
-from transformers.models.audio_spectrogram_transformer import feature_extraction_audio_spectrogram_transformer
-from langgraph.graph import state
-from pydantic.v1 import ListError
 import os
 import requests
 from langchain_groq import ChatGroq
@@ -17,6 +12,7 @@ from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.postgres import  PostgresSaver
 from langgraph.checkpoint.serde.encrypted import EncryptedSerializer
 from langchain_core.documents import Document
+from bs4 import BeautifulSoup 
 from langgraph.prebuilt.tool_node import ToolNode
 from psycopg import Connection
 from psycopg.rows import dict_row
@@ -31,10 +27,14 @@ urls = [
     "https://lilianweng.github.io/posts/2023-03-15-prompt-engineering/",
 ]
 
+
+all_pages =[]
 try:
-    doc = [WebBaseLoader(urls).load for url in urls]
-    doc_list = [item for sublist in doc for item in doc]
-    print(f"Length of pages : {len(doc_list)}")
+    for url in urls:
+        loader = WebBaseLoader(url)
+        doc_list = loader.load()
+        all_pages.extend(doc_list)
+    print(f"Length of pages : {len(all_pages)}")
 except Exception as e:
     raise ValueError(f"Error while loading document {e}")
 
@@ -44,8 +44,8 @@ splitter = RecursiveCharacterTextSplitter(
 ) 
 
 try:
-    chunks = splitter.split_documents(doc_list)
-    print(f"length og chunks: {len(chunks)}")
+    chunks = splitter.split_documents(all_pages)
+    print(f"length of chunks: {len(chunks)}")
 except Exception as e:
     raise ValueError(f"Error while splitting documents")
 
@@ -97,27 +97,25 @@ llm =  ChatGroq(
     model = "openai/gpt-oss-120b"
 )
 
-tools = [retriever_tool]
-
-llm_with_tools = llm.bind_tools( tools)
 
 class AgentState(TypedDict):
 
     question : str
     generation : str
     document : List[str]
-    filter_documents : str
-    unfitler_documents : str
+    filter_documents : List
+    unfilter_documents : List
 
 graph = StateGraph(AgentState)
 
 
-def retriever(state : AgentState) -> AgentState:
+def retriever_node(state : AgentState) -> AgentState:
 
     question = state['question']
-    response =  llm_with_tools.invoke(question)
+    response =  retriever_tool.invoke(question)
 
-    return {"douments" :  [response]}
+    return {"document" :  [response]}
+
 
 
 class grader_schema(BaseModel):
@@ -142,10 +140,10 @@ def grader_node(state : AgentState) -> AgentState:
     document = state['document']
     question = state['question']
 
-    chain = prompt_grader | grader_llm | StrOutputParser()
+    chain = prompt_grader | grader_llm 
 
-    filtered_document = []
-    unfiltered_document = []
+    filter_documents = []
+    unfilter_documents = []
 
     for doc in document:
 
@@ -155,33 +153,32 @@ def grader_node(state : AgentState) -> AgentState:
         })
 
         if response.binary_score == "yes":
-            filtered_document.append(doc)
-    \
-        
+            filter_documents.append(doc)
+    
         if response.binary_score == "no":
-            unfiltered_document.append(doc)
+            unfilter_documents.append(doc)
         
-        if unfiltered_document > 1:
-            return {"unfilter_documents": unfiltered_document,"filter_documents":[], "question": question}
-        else:
-            return {"filter_documents": filtered_document,"unfilter_documents":[],"question": question}
+    if len(unfilter_documents) > 0:
+        return {"unfilter_documents": unfilter_documents,"filter_documents":[], "question": question}
+    else:
+        return {"filter_documents": filter_documents,"unfilter_documents":[],"question": question}
 
 def decide_to_generate(state : AgentState) -> str:
 
-    unfiltered_documents = state['unfitler_documents']
-    filtered_documents = state['filter_documents']
+    unfilter_documents = state['unfilter_documents']
+    filter_documents = state['filter_documents']
 
-    if unfiltered_documents:
+    if unfilter_documents:
         print("documents not revelant")
         return "transform_query"
-    if filtered_documents:
+    if filter_documents:
         print("documents are revelant")
         return "generate"
 
 
 def generate(state : AgentState) -> AgentState:
 
-    filtter_document = state['filter_documents']
+    filtter_documents = state['filter_documents']
     question = state['question']
 
     prompt = ChatPromptTemplate.from_template(
@@ -194,7 +191,7 @@ def generate(state : AgentState) -> AgentState:
     chain =  prompt | llm | StrOutputParser()
 
     response = chain.invoke({
-        "question": question, "document" : filtter_document
+        "question": question, "context" : filtter_documents
     })
 
     return { "generation" : response }
@@ -256,13 +253,13 @@ def trandform_query(state: AgentState) -> AgentState:
             ),
         ])
 
-    chain =  re_write_prompt | llm
+    chain =  re_write_prompt | llm | StrOutputParser()
 
     response = chain.invoke({
         "question": question, "documents": document
     })
 
-    if response == "question not relevant.":
+    if response.strip().lower()  == "question not relevant":
         return {"document":document, "question": response,  "generation": "Document not at all revelant" }
     else:
         return {"document":document, "question": response}
@@ -272,20 +269,20 @@ def should_contiue_tranform(state: AgentState) -> str:
 
     question = state['question']
 
-    if question == "question not relevant.":
-        return "retriever"
+    if question.strip().lower() == "question not relevant":
+        return "query_not_at_all_relevant"
     else:
-        return "end"
+        return "retriever"
 
 
-graph.add_node("retriever",retriever)
+graph.add_node("retriever",retriever_node)
 graph.add_node("grader", grader_node)
 graph.add_node("generator", generate)
 graph.add_node("transformer", trandform_query)
 
 
 graph.add_edge(START, "retriever")
-graph.add_edge("retriever","grader")
+graph.add_edge("retriever", "grader")
 
 graph.add_conditional_edges(
     "grader",
@@ -309,8 +306,8 @@ graph.add_conditional_edges(
     "transformer",
     should_contiue_tranform,
     {
-        "reteriever" : "retriever",
-        "end" : END
+        "retriever" : "retriever",
+        "query_not_at_all_relevant" : END
     }
 )
 
@@ -318,10 +315,10 @@ SRag =  graph.compile()
 
 response = SRag.invoke({
     "question": "what is agents",
-    "generartion" : str,
+    "generation" : "",
     "document": [],
-    "filter_documents" : str,
-    "unfitler_documents" : str
+    "filter_documents" : [],
+    "unfilter_documents" : []
 })
 
 print(response)
