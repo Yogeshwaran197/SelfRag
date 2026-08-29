@@ -3,6 +3,7 @@ import requests
 from langchain_groq import ChatGroq
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
+from langchain_core.tools import tool
 from langchain_community.vectorstores import Chroma
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -10,6 +11,7 @@ from langchain_community.document_loaders import WebBaseLoader
 from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.postgres import  PostgresSaver
 from langgraph.checkpoint.serde.encrypted import EncryptedSerializer
+from langchain_core.documents import Document
 from psycopg import Connection
 from psycopg.rows import dict_row
 from typing import TypedDict, List
@@ -69,5 +71,28 @@ retriever = vectorstore.as_retriever(
         "lambda_mult": 0.5
     }
 )
+
+@tool
+def retriever_tool(query):
+    """Search and return relevant document chunks from the indexed blog posts about LLM agents, prompt engineering, and adversarial attacks on LLMs. Use this when the question relates to those topics."""
+
+    doc =  retriever.invoke(query)
+
+    if not doc:
+        return "not revelant document"
+       
+    result = []
+    for d in doc:
+        result.append(f"Document : {d.page_content}")
+    
+    return "\n\n".join(result)
+
+
+
+
+    
+
+
+
 
 
