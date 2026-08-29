@@ -105,6 +105,7 @@ class AgentState(TypedDict):
     document : List[str]
     filter_documents : List
     unfilter_documents : List
+    retry_count: int
 
 graph = StateGraph(AgentState)
 
@@ -158,22 +159,22 @@ def grader_node(state : AgentState) -> AgentState:
         if response.binary_score == "no":
             unfilter_documents.append(doc)
         
-    if len(unfilter_documents) > 0:
-        return {"unfilter_documents": unfilter_documents,"filter_documents":[], "question": question}
-    else:
-        return {"filter_documents": filter_documents,"unfilter_documents":[],"question": question}
+    return {
+        "filter_documents": filter_documents,
+        "unfilter_documents": unfilter_documents,
+        "question": question
+    }
 
 def decide_to_generate(state : AgentState) -> str:
 
-    unfilter_documents = state['unfilter_documents']
     filter_documents = state['filter_documents']
 
-    if unfilter_documents:
-        print("documents not revelant")
-        return "transform_query"
     if filter_documents:
         print("documents are revelant")
         return "generate"
+    else:
+        print("documents not revelant")
+        return "transform_query"
 
 
 def generate(state : AgentState) -> AgentState:
@@ -207,6 +208,11 @@ def should_contiue_generation(state : AgentState) -> str:
 
     question = state['question']
     generation = state['generation']
+    retry_count = state.get('retry_count', 0)
+
+    if retry_count >= 3:
+        print("Max retries reached, accepting current answer")
+        return "userful"
 
     decider_llm = llm.with_structured_output(GradeAnswer)
 
@@ -235,6 +241,7 @@ def trandform_query(state: AgentState) -> AgentState:
 
     question = state['question']
     document = state['document']
+    retry_count = state.get('retry_count', 0) + 1   
 
     system = """You are a question re-writer that converts an input question into a better optimized version for vector store retrieval document.  
     You are given both a question and a document.  
@@ -260,19 +267,21 @@ def trandform_query(state: AgentState) -> AgentState:
     })
 
     if response.strip().lower()  == "question not relevant":
-        return {"document":document, "question": response,  "generation": "Document not at all revelant" }
+        return {"document":document, "question": response,  "generation": "Document not at all revelant", "retry_count": retry_count}
     else:
-        return {"document":document, "question": response}
-
+        return {"document":document, "question": response, "retry_count": retry_count}
 
 def should_contiue_tranform(state: AgentState) -> str:
 
     question = state['question']
+    retry_count = state.get('retry_count', 0)
 
+    if retry_count >= 3:
+        print("Max retries reached, giving up")
+        return "query_not_at_all_relevant"
     if question.strip().lower() == "question not relevant":
         return "query_not_at_all_relevant"
-    else:
-        return "retriever"
+    return "retriever"
 
 
 graph.add_node("retriever",retriever_node)
@@ -318,12 +327,20 @@ response = SRag.invoke({
     "generation" : "",
     "document": [],
     "filter_documents" : [],
-    "unfilter_documents" : []
+    "unfilter_documents" : [],
+    "retry_count": 0
 })
 
-print(response)
 
+if __name__ == "__main__":
 
+    print("=" * 60)
+    print("SELF RAG AGENT")
+    print("=" * 60)
+
+    print(f"\n Documents : {response['document']}")
+    print(f"\n Question : {response['question']}")    
+    print(f"\n Answer : {response['generation']}")
     
 
 
