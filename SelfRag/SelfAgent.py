@@ -19,6 +19,8 @@ from psycopg.rows import dict_row
 from typing import TypedDict, List
 from pydantic import BaseModel , Field
 from dotenv import load_dotenv
+import sqlite3
+from langgraph.checkpoint.sqlite import SqliteSaver
 
 load_dotenv()
 
@@ -319,28 +321,43 @@ graph.add_conditional_edges(
     }
 )
 
-SRag =  graph.compile()
+conn = sqlite3.connect("selfrag.db", check_same_thread=False)
+checkpointer = SqliteSaver(conn)
 
-response = SRag.invoke({
-    "question": "what is agents",
-    "generation" : "",
-    "document": [],
-    "filter_documents" : [],
-    "unfilter_documents" : [],
-    "retry_count": 0
-})
+SRAG =  graph.compile(checkpointer=checkpointer)
 
 
 if __name__ == "__main__":
+
+    config = {"configurable" : { "thread_id" : "yogi" } }
 
     print("=" * 60)
     print("SELF RAG AGENT")
     print("=" * 60)
 
-    print(f"\n Documents : {response['document']}")
-    print(f"\n Question : {response['question']}")    
-    print(f"\n Answer : {response['generation']}")
-    
+    while True:
+        user_input = input("Question : ")
+        if user_input == "exit":
+            break
+
+        stream_input = { "question" : user_input,
+            "generation" : "",
+            "document": [],
+            "filter_documents" : [],
+            "unfilter_documents" : [],
+            "retry_count": 0
+        }
+        
+        for step in SRAG.stream(stream_input, config=config, stream_mode="updates"):
+            for node_name, node_output in step.items():
+
+                print(f"\n{node_name}")
+
+                if "document" in node_output:
+                    print(f"\n Documents : {node_output['document']}")
+                if "generation" in node_output:
+                    print(f"\n Answer : {node_output['generation']}")
+
 
 
 
