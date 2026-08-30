@@ -22,10 +22,9 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-urls = [
-    "https://lilianweng.github.io/posts/2023-06-23-agent/",
-    "https://lilianweng.github.io/posts/2023-03-15-prompt-engineering/",
-]
+url = input("Paste URL : ")
+
+urls = [url]
 
 
 all_pages =[]
