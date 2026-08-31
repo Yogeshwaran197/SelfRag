@@ -2,6 +2,7 @@ import os
 import requests
 from langchain_groq import ChatGroq
 from langchain_core.prompts import ChatPromptTemplate
+from langchain_community.document_loaders import PyPDFLoader
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.tools import tool
 from langchain_community.vectorstores import Chroma
@@ -24,32 +25,66 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 
 load_dotenv()
 
-url = input("Paste URL : ")
 
-urls = [url]
+def pdfloader(pdf_path):
+
+    if not os.path.exists(pdf_path):
+        raise FileNotFoundError(f"File not found at {pdf_path}")
+
+    loader = PyPDFLoader(pdf_path)
+
+    try:
+        doc = loader.load()
+        print(f"Length of pages {len(doc)}")
+        splitter = RecursiveCharacterTextSplitter(
+            chunk_size = 1000,
+            chunk_overlap = 100
+        )
+        spiltted_chunks = splitter.split_documents(doc)
+        print(f"length of chunk: {len(spiltted_chunks)} ")
+    except Exception as e:
+        raise ValueError("Error while loading the file")
+    
+    return spiltted_chunks
 
 
-all_pages =[]
-try:
-    for url in urls:
-        loader = WebBaseLoader(url)
-        doc_list = loader.load()
-        all_pages.extend(doc_list)
-    print(f"Length of pages : {len(all_pages)}")
-except Exception as e:
-    raise ValueError(f"Error while loading document {e}")
+def WebBase_Loader(url):
+    urls = [url]
+    all_pages =[]
+    try:
+        for url in urls:
+            loader = WebBaseLoader(url)
+            doc_list = loader.load()
+            all_pages.extend(doc_list)
+        print(f"Length of pages : {len(all_pages)}")
+    except Exception as e:
+        raise ValueError(f"Error while loading document {e}")
 
-splitter = RecursiveCharacterTextSplitter(
-    chunk_size = 1000,
-    chunk_overlap = 100
-) 
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size = 1000,
+        chunk_overlap = 100
+    ) 
 
-try:
-    chunks = splitter.split_documents(all_pages)
-    print(f"length of chunks: {len(chunks)}")
-except Exception as e:
-    raise ValueError(f"Error while splitting documents")
+    try:
+        splitted_chunks = splitter.split_documents(all_pages)
+        print(f"length of chunks: {len(splitted_chunks)}")
+    except Exception as e:
+        raise ValueError(f"Error while splitting documents")
+    
+    return splitted_chunks
 
+
+document_type = input("SELECT DOCUMENT TYPE:\n TYPE 'pdf' or 'url' : ")
+
+if document_type.strip().lower() == "pdf":
+    path = input("Paste your file path : ").strip().strip('"').strip("'")
+    chunks = pdfloader(path)
+elif document_type.strip().lower() == "url":
+    url = input("Paste your url : ").strip()
+    chunks = WebBase_Loader(url)
+else :
+     raise ValueError(f"Invalid document type: '{document_type}'. Must be 'pdf' or 'url'.")
+    
 
 persist_directory = r"C:\Users\JANARTHAN\Downloads\SelfRag\SelfRag"
 collection_name = "SelfRag"
