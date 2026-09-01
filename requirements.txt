@@ -16,3 +16,4 @@ psycopg[binary,pool]>=3.1.0
 cryptography>=42.0.0
 langgraph-checkpoint-sqlite
 pypdf
+streamlit>=1.30.0
